@@ -19,7 +19,7 @@ const char* wifi_pass = "12345678";
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_MOSI, TFT_SCLK, TFT_RST);
 WebServer server(80);
 
-// Размер кадра 120x68 для высокого FPS по Wi-Fi
+// Размер кадра 120x68
 #define FRAME_W 120
 #define FRAME_H 68
 uint16_t frameBuffer[FRAME_W * FRAME_H];
@@ -30,7 +30,7 @@ const char* webApp = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>YouTube -> ESP32 Fast Stream</title>
+  <title>YouTube -> ESP32 Stream</title>
   <style>
     body { background: #0f0f0f; color: #fff; font-family: sans-serif; margin: 0; padding: 12px; text-align: center; }
     .header { color: #ff0033; font-size: 20px; font-weight: bold; margin-bottom: 10px; }
@@ -145,7 +145,6 @@ const char* webApp = R"rawliteral(
 
 void setup() {
   tft.initR(INITR_BLACKTAB);
-  tft.setSPISpeed(16000000);
   tft.setRotation(1);
   tft.fillScreen(0x0000);
 
@@ -172,7 +171,7 @@ void setup() {
   tft.fillTriangle(11, 6, 11, 12, 16, 9, 0xFFFF);
   tft.setTextColor(0xFFFF);
   tft.setCursor(26, 5);
-  tft.print("YouTube Fast");
+  tft.print("YouTube Ready");
 
   tft.drawRect(18, 24, 124, 72, 0x4208);
   tft.setTextColor(0x07E0);
