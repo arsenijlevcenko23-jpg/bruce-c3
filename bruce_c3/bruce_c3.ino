@@ -32,7 +32,7 @@ void drawIdleScreen() {
   tft.setTextColor(0xFFFF);
   tft.setTextSize(1);
   tft.setCursor(26, 5);
-  tft.print("Stream Ready v2");
+  tft.print("Stream Ready v3");
 
   tft.drawRect(18, 24, 124, 72, 0x4208);
   tft.setTextColor(0x07E0);
@@ -52,7 +52,7 @@ const char* webApp = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ESP32 Video Stream v2</title>
+  <title>ESP32 Video Stream v3</title>
   <style>
     body { background: #0f0f0f; color: #fff; font-family: sans-serif; margin: 0; padding: 12px; text-align: center; }
     .header { color: #ff0033; font-size: 20px; font-weight: bold; margin-bottom: 10px; }
@@ -152,7 +152,8 @@ const char* webApp = R"rawliteral(
       let ytMatch = url.match(/(?:v=|\/embed\/|\/shorts\/|youtu\.be\/)([0-9A-Za-z_-]{11})/);
       if (ytMatch) {
         let id = ytMatch[1];
-        box.innerHTML = `<iframe height="210" src="https://youtube-nocookie.com{id}?autoplay=1&playsinline=1&rel=0" frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
+        let ytSrc = 'https://' + 'youtube-nocookie.com' + id + '?autoplay=1&playsinline=1&rel=0';
+        box.innerHTML = `<iframe height="210" src="${ytSrc}" frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
         document.getElementById('stat').innerText = 'YouTube открыт! Нажми кнопку 2 для захвата.';
         return;
       }
@@ -162,7 +163,8 @@ const char* webApp = R"rawliteral(
       if (vkMatch) {
         let oid = vkMatch[1];
         let id = vkMatch[2];
-        box.innerHTML = `<iframe height="210" src="https://vk.com{oid}&id=${id}&hd=2&autoplay=1" frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
+        let vkSrc = 'https://' + 'vkvideo.ru/video_ext.php?oid=' + oid + '&id=' + id + '&hd=2&autoplay=1';
+        box.innerHTML = `<iframe height="210" src="${vkSrc}" frameborder="0" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
         document.getElementById('stat').innerText = 'VK Видео открыто! Нажми кнопку 2 для захвата.';
         return;
       }
@@ -232,7 +234,6 @@ const char* webApp = R"rawliteral(
           buf[j++] = rgb565 & 0xFF;
         }
 
-        // Таймаут запроса 400мс чтобы браузер не зависал при потере пакетов
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 400);
 
@@ -252,7 +253,6 @@ const char* webApp = R"rawliteral(
           clearTimeout(timeoutId);
         }
 
-        // Небольшая пауза 15мс чтобы ESP32 не зависал при отрисовке SPI
         await new Promise(r => setTimeout(r, 15));
       }
     }
@@ -309,7 +309,7 @@ void setup() {
   tft.print(wifi_ssid);
 
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false); // Отключаем энергосбережение Wi-Fi против зависаний
+  WiFi.setSleep(false);
   WiFi.setTxPower(WIFI_POWER_8_5dBm);
   WiFi.begin(wifi_ssid, wifi_pass);
 
@@ -330,23 +330,19 @@ void setup() {
 
   server.on("/", HTTP_GET, []() { server.send(200, "text/html", webApp); });
 
-  // Кадр в окне (120x68)
   server.on("/frame", HTTP_POST, []() {
     handleFrame(120, 68, 20, 26);
   });
 
-  // Кадр на весь экран (160x128)
   server.on("/frame_fs", HTTP_POST, []() {
     handleFrame(160, 128, 0, 0);
   });
 
-  // Остановка видео и возврат заставки
   server.on("/stop", HTTP_GET, []() {
     drawIdleScreen();
     server.send(200, "text/plain", "STOPPED");
   });
 
-  // Обновление по Wi-Fi
   server.on("/update", HTTP_POST, []() {
     server.send(200, "text/plain", Update.hasError() ? "Error" : "OK! Rebooting...");
     delay(1000);
@@ -371,5 +367,5 @@ void setup() {
 
 void loop() {
   server.handleClient();
-  yield(); // Даем системе ESP32-C3 время на обработку фоновых задач Wi-Fi
+  yield();
 }
