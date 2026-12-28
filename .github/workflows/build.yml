@@ -7,8 +7,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
       - run: |
-          arduino-cli core update-index --additional-urls https://githubusercontent.com
-          arduino-cli core install esp32:esp32 --additional-urls https://githubusercontent.com
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
           arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library"
           arduino-cli compile --fqbn esp32:esp32:esp32c3 --export-binaries bruce_c3
       - uses: actions/upload-artifact@v4
