@@ -145,7 +145,7 @@ const char* webApp = R"rawliteral(
 
 void setup() {
   tft.initR(INITR_BLACKTAB);
-  tft.setSPISpeed(40000000);
+  tft.setSPISpeed(16000000);
   tft.setRotation(1);
   tft.fillScreen(0x0000);
 
