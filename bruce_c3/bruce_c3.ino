@@ -156,6 +156,7 @@ void setup() {
   tft.print(wifi_ssid);
 
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm); // Исправление для антенны ESP32-C3 SuperMini
   WiFi.begin(wifi_ssid, wifi_pass);
 
   int tries = 0;
@@ -182,6 +183,7 @@ void setup() {
     tft.print(WiFi.localIP());
   } else {
     WiFi.mode(WIFI_AP);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
     WiFi.softAP("MINI-YOUTUBE", "12345678");
     tft.print("AP: 192.168.4.1");
   }
