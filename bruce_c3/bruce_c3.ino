@@ -16,13 +16,17 @@ const char* wifi_pass = "12345678";
 #define TFT_MOSI  6
 #define TFT_SCLK  4
 
-Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_MOSI, TFT_SCLK, TFT_RST);
+// Аппаратный SPI (в 5 раз быстрее, убирает зависания на полном экране)
+Adafruit_ST7735 tft = Adafruit_ST7735(&SPI, TFT_CS, TFT_DC, TFT_RST);
 WebServer server(80);
 
-// Буфер под полный экран ST7735 (160x128 = 40960 байт)
+// Буфер под полный экран ST7735 (160x128)
 #define MAX_W 160
 #define MAX_H 128
 uint16_t frameBuffer[MAX_W * MAX_H];
+
+unsigned long idleTimer = 0;
+bool idleVisible = false;
 
 void drawIdleScreen() {
   tft.fillScreen(0x0000);
@@ -32,7 +36,7 @@ void drawIdleScreen() {
   tft.setTextColor(0xFFFF);
   tft.setTextSize(1);
   tft.setCursor(26, 5);
-  tft.print("Stream Ready v3");
+  tft.print("Stream Ready v4");
 
   tft.drawRect(18, 24, 124, 72, 0x4208);
   tft.setTextColor(0x07E0);
@@ -44,6 +48,9 @@ void drawIdleScreen() {
   } else {
     tft.print("AP: 192.168.4.1");
   }
+
+  idleTimer = millis();
+  idleVisible = true;
 }
 
 const char* webApp = R"rawliteral(
@@ -52,21 +59,24 @@ const char* webApp = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ESP32 Video Stream v3</title>
+  <title>ESP32 Video Stream v4</title>
   <style>
     body { background: #0f0f0f; color: #fff; font-family: sans-serif; margin: 0; padding: 12px; text-align: center; }
     .header { color: #ff0033; font-size: 20px; font-weight: bold; margin-bottom: 10px; }
     .card { background: #1e1e1e; border-radius: 12px; padding: 14px; max-width: 420px; margin: 0 auto 12px auto; }
     input[type=text] { width: 92%; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #111; color: #fff; margin-bottom: 10px; font-size: 14px; }
-    button { background: #ff0033; color: #fff; border: none; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; width: 100%; margin-bottom: 8px; }
+    button { background: #ff0033; color: #fff; border: none; padding: 11px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; width: 100%; margin-bottom: 8px; }
     button.sec { background: #333; }
     button.stop { background: #b71c1c; }
     button.fs { background: #1565c0; }
+    button.base { background: #2e7d32; }
     .row { display: flex; gap: 8px; }
     .row button { width: 50%; }
+    .slider-box { text-align: left; margin: 10px 0; background: #141414; padding: 10px; border-radius: 8px; }
+    .slider-box label { display: flex; justify-content: space-between; font-size: 13px; color: #ddd; margin-bottom: 4px; }
+    input[type=range] { width: 100%; accent-color: #ff0033; }
     iframe, video { width: 100%; border-radius: 8px; margin-top: 8px; background: #000; }
     #stat { font-size: 13px; color: #00e676; margin-top: 6px; font-weight: bold; }
-    .hint { font-size: 11px; color: #888; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -74,7 +84,10 @@ const char* webApp = R"rawliteral(
 
   <div class="card">
     <input type="text" id="vidUrl" placeholder="Ссылка на YouTube, VK Видео или .mp4">
-    <button onclick="loadOnlineVideo()">1. Открыть видео онлайн</button>
+    <div class="row">
+      <button onclick="loadOnlineVideo()">1. Открыть в окне</button>
+      <button class="sec" onclick="openDirectTab()">Открыть в ВК/YT</button>
+    </div>
     <div id="playerBox"></div>
     <br>
     <div class="row">
@@ -83,11 +96,23 @@ const char* webApp = R"rawliteral(
     </div>
     <button class="sec" onclick="startScreenShare()">2. Транслировать экран на ESP32</button>
     <div id="stat">Готово к работе</div>
-    <div class="hint">Совет: на Android прямой захват вкладок YouTube/VK ограничен браузером — для 100% FPS используй выбор файла ниже или прямую .mp4 ссылку.</div>
   </div>
 
   <div class="card">
-    <div style="font-size:13px; color:#ccc; margin-bottom:8px;">Видео с телефона (без зависаний):</div>
+    <div style="font-size:14px; font-weight:bold; color:#fff; margin-bottom:6px;">⚙ Настройки потока</div>
+    <div class="slider-box">
+      <label><span>Лимит кадров в сек (FPS):</span><b id="fpsVal">12 FPS</b></label>
+      <input type="range" id="fpsRange" min="1" max="25" value="12" oninput="updateSliders()">
+    </div>
+    <div class="slider-box">
+      <label><span>Качество (детализация):</span><b id="qualVal">100% (Чётко)</b></label>
+      <input type="range" id="qualRange" min="1" max="3" value="3" oninput="updateSliders()">
+    </div>
+    <button class="base" onclick="applyBasePreset()">⚡ Базовая настройка (без лагов)</button>
+  </div>
+
+  <div class="card">
+    <div style="font-size:13px; color:#ccc; margin-bottom:8px;">Видео с телефона (максимальный FPS):</div>
     <input type="file" id="vidFile" accept="video/*" onchange="playLocalVideo()">
     <video id="localVid" controls playsinline loop style="display:none;"></video>
   </div>
@@ -108,22 +133,36 @@ const char* webApp = R"rawliteral(
     let isFullscreen = false;
     let currentVideoEl = null;
     let activeStream = null;
+    let targetFps = 12;
+    let qualityLevel = 3; // 1 = низкое (быстро), 2 = среднее, 3 = 100%
 
     const cnv = document.getElementById('cnv');
     const ctx = cnv.getContext('2d', { willReadFrequently: true });
 
+    function updateSliders() {
+      targetFps = parseInt(document.getElementById('fpsRange').value);
+      qualityLevel = parseInt(document.getElementById('qualRange').value);
+      document.getElementById('fpsVal').innerText = targetFps + ' FPS';
+      const qNames = { 1: '50% (Супер-скорость)', 2: '75% (Баланс)', 3: '100% (Чётко)' };
+      document.getElementById('qualVal').innerText = qNames[qualityLevel];
+    }
+
+    function applyBasePreset() {
+      document.getElementById('fpsRange').value = 10;
+      document.getElementById('qualRange').value = 2;
+      updateSliders();
+      if (isFullscreen) toggleFullscreen();
+      document.getElementById('stat').innerText = 'Применена базовая настройка (10 FPS, баланс)!';
+    }
+
     function toggleFullscreen() {
       isFullscreen = !isFullscreen;
-      cnv.width = isFullscreen ? 160 : 120;
-      cnv.height = isFullscreen ? 128 : 68;
       document.getElementById('fsBtn').innerText = isFullscreen ? 'Экран: На весь (160x128)' : 'Экран: В окне (120x68)';
     }
 
     async function stopStream() {
       streaming = false;
-      if (currentVideoEl) {
-        currentVideoEl.pause();
-      }
+      if (currentVideoEl) currentVideoEl.pause();
       if (activeStream) {
         activeStream.getTracks().forEach(t => t.stop());
         activeStream = null;
@@ -132,12 +171,18 @@ const char* webApp = R"rawliteral(
       try { await fetch('/stop'); } catch (e) {}
     }
 
+    function openDirectTab() {
+      let url = document.getElementById('vidUrl').value.trim();
+      if (!url) { alert('Вставь ссылку!'); return; }
+      window.open(url, '_blank');
+    }
+
     function loadOnlineVideo() {
       let url = document.getElementById('vidUrl').value.trim();
       let box = document.getElementById('playerBox');
       if (!url) { alert('Вставь ссылку!'); return; }
 
-      // 1. Прямая ссылка на MP4 / WebM
+      // 1. Прямая ссылка .mp4 / .webm
       if (url.match(/\.(mp4|webm|ogg)(\?.*)?$/i)) {
         stopStream();
         box.innerHTML = `<video id="netVid" src="${url}" crossorigin="anonymous" controls autoplay playsinline loop></video>`;
@@ -148,28 +193,28 @@ const char* webApp = R"rawliteral(
         return;
       }
 
-      // 2. YouTube (обычные, shorts, youtu.be)
+      // 2. YouTube
       let ytMatch = url.match(/(?:v=|\/embed\/|\/shorts\/|youtu\.be\/)([0-9A-Za-z_-]{11})/);
       if (ytMatch) {
         let id = ytMatch[1];
         let ytSrc = 'https://' + 'youtube-nocookie.com' + id + '?autoplay=1&playsinline=1&rel=0';
         box.innerHTML = `<iframe height="210" src="${ytSrc}" frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
-        document.getElementById('stat').innerText = 'YouTube открыт! Нажми кнопку 2 для захвата.';
+        document.getElementById('stat').innerText = 'YouTube открыт! Если не грузит — жми "Открыть в ВК/YT".';
         return;
       }
 
-      // 3. VK Видео (vk.com или vkvideo.ru/video-123_456)
-      let vkMatch = url.match(/video(-?\d+)_(\d+)/);
+      // 3. VK Видео (поддержка любых форматов ссылок vk.com и vkvideo.ru)
+      let vkMatch = url.match(/(?:video|clip)(-?\d+)_(\d+)/);
       if (vkMatch) {
         let oid = vkMatch[1];
         let id = vkMatch[2];
-        let vkSrc = 'https://' + 'vkvideo.ru/video_ext.php?oid=' + oid + '&id=' + id + '&hd=2&autoplay=1';
-        box.innerHTML = `<iframe height="210" src="${vkSrc}" frameborder="0" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
-        document.getElementById('stat').innerText = 'VK Видео открыто! Нажми кнопку 2 для захвата.';
+        let vkSrc = 'https://' + 'vk.com' + oid + '&id=' + id + '&hd=1&autoplay=1';
+        box.innerHTML = `<iframe height="210" src="${vkSrc}" frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
+        document.getElementById('stat').innerText = 'VK Видео открыто! Если автор закрыл плеер — жми "Открыть в ВК/YT".';
         return;
       }
 
-      alert('Не удалось распознать ссылку! Поддерживаются YouTube, VK Видео и прямые .mp4 ссылки.');
+      alert('Не распознана ссылка! Вставь ссылку на YouTube, VK Видео или прямой .mp4 файл.');
     }
 
     function playLocalVideo() {
@@ -202,7 +247,7 @@ const char* webApp = R"rawliteral(
         streaming = true;
         sendVideoElement(vid);
       } catch (e) {
-        document.getElementById('stat').innerText = 'Браузер телефона блокирует захват экрана — выбери видеофайл ниже!';
+        document.getElementById('stat').innerText = 'Браузер телефона запрещает захват экрана — выбери файл ниже!';
       }
     }
 
@@ -211,21 +256,34 @@ const char* webApp = R"rawliteral(
       let t0 = performance.now();
 
       while (streaming) {
+        let frameStart = performance.now();
+
         if (vid.paused || vid.ended) {
           await new Promise(r => setTimeout(r, 100));
           continue;
         }
 
-        let w = isFullscreen ? 160 : 120;
-        let h = isFullscreen ? 128 : 68;
-        if (cnv.width !== w || cnv.height !== h) {
-          cnv.width = w;
-          cnv.height = h;
+        // Расчёт разрешения с учётом настройки качества
+        let outW = isFullscreen ? 160 : 120;
+        let outH = isFullscreen ? 128 : 68;
+        let scale = qualityLevel === 1 ? 0.5 : (qualityLevel === 2 ? 0.75 : 1.0);
+        let capW = Math.round(outW * scale);
+        let capH = Math.round(outH * scale);
+
+        if (cnv.width !== outW || cnv.height !== outH) {
+          cnv.width = outW;
+          cnv.height = outH;
         }
 
-        ctx.drawImage(vid, 0, 0, w, h);
-        let img = ctx.getImageData(0, 0, w, h).data;
-        let buf = new Uint8Array(w * h * 2);
+        // Рисуем в уменьшенном размере для скорости и растягиваем на холст
+        ctx.imageSmoothingEnabled = (qualityLevel > 1);
+        ctx.drawImage(vid, 0, 0, capW, capH);
+        if (scale < 1.0) {
+          ctx.drawImage(cnv, 0, 0, capW, capH, 0, 0, outW, outH);
+        }
+
+        let img = ctx.getImageData(0, 0, outW, outH).data;
+        let buf = new Uint8Array(outW * outH * 2);
         let j = 0;
 
         for (let i = 0; i < img.length; i += 4) {
@@ -235,7 +293,7 @@ const char* webApp = R"rawliteral(
         }
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 400);
+        const timeoutId = setTimeout(() => controller.abort(), 350);
 
         try {
           let endpoint = isFullscreen ? '/frame_fs' : '/frame';
@@ -245,7 +303,7 @@ const char* webApp = R"rawliteral(
 
           let dt = (performance.now() - t0) / 1000;
           if (dt >= 1.0) {
-            document.getElementById('stat').innerText = 'Трансляция (' + w + 'x' + h + '): ' + Math.round(frames / dt) + ' FPS';
+            document.getElementById('stat').innerText = 'Трансляция (' + outW + 'x' + outH + '): ' + Math.round(frames / dt) + ' FPS';
             frames = 0;
             t0 = performance.now();
           }
@@ -253,7 +311,11 @@ const char* webApp = R"rawliteral(
           clearTimeout(timeoutId);
         }
 
-        await new Promise(r => setTimeout(r, 15));
+        // Выдерживаем заданный пользователем лимит FPS
+        let minDelay = 1000 / targetFps;
+        let elapsed = performance.now() - frameStart;
+        let waitTime = Math.max(10, minDelay - elapsed);
+        await new Promise(r => setTimeout(r, waitTime));
       }
     }
 
@@ -283,6 +345,7 @@ const char* webApp = R"rawliteral(
 )rawliteral";
 
 void handleFrame(int w, int h, int x, int y) {
+  idleVisible = false; // Как только пошло видео, отключаем таймер заставки
   if (server.hasArg("plain")) {
     String body = server.arg("plain");
     if (body.length() == w * h * 2) {
@@ -297,7 +360,10 @@ void handleFrame(int w, int h, int x, int y) {
 }
 
 void setup() {
+  // Запускаем аппаратный SPI на твоих пинах (SCLK=4, MOSI=6)
+  SPI.begin(TFT_SCLK, -1, TFT_MOSI, TFT_CS);
   tft.initR(INITR_BLACKTAB);
+  tft.setSPISpeed(40000000); // 40 МГц — максимальная скорость экрана
   tft.setRotation(1);
   tft.fillScreen(0x0000);
 
@@ -350,6 +416,7 @@ void setup() {
   }, []() {
     HTTPUpload& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
+      idleVisible = false;
       tft.fillScreen(0x0000);
       tft.setCursor(10, 50);
       tft.setTextColor(0xFFE0);
@@ -367,5 +434,12 @@ void setup() {
 
 void loop() {
   server.handleClient();
+
+  // Через 30 секунд после подключения убираем текст с экраном и IP
+  if (idleVisible && (millis() - idleTimer >= 30000)) {
+    tft.fillScreen(0x0000);
+    idleVisible = false;
+  }
+
   yield();
 }
